@@ -1,89 +1,165 @@
 <p align="center">
-<img src="assets/logo.png" width="200" alt="Android Deep Link Inquisitor Logo">
+<img src="assets/logo.png" width="200" alt="Android Deep Link Inquisitor">
+</p>
+
+<h1 align="center">Android Deep Link Inquisitor</h1>
+
+<p align="center">
+Map the externally reachable attack surface of an Android app -
+deep links, App Links and exported components - straight from an APK.
+<br><b>No apktool. No aapt. No third-party packages. Pure Python 3 standard library.</b>
+</p>
+
+<p align="center">
+<img alt="python" src="https://img.shields.io/badge/python-3.8%2B-blue">
+<img alt="deps" src="https://img.shields.io/badge/dependencies-none-success">
+<img alt="tests" src="https://img.shields.io/badge/tests-22%20passing-success">
+<img alt="license" src="https://img.shields.io/badge/license-MIT-lightgrey">
 </p>
 
 ---
 
-# Android Deep Link Inquisitor 📱🔍
+## What it does
 
-**Andro-Deep-Link-Inquisitor** is a specialized reconnaissance tool written in Go, designed for mobile security researchers and penetration testers. It automates the discovery and security analysis of Deep Links and App Links within Android applications to identify critical vulnerabilities such as **Intent Redirection**, **Authentication Bypass** and **Insecure WebView** implementations.
+Deep links are a favourite entry point for Android bugs: intent redirection,
+link hijacking, WebView takeover, auth-callback theft and exposed content
+providers all live here. Inquisitor reads the compiled `AndroidManifest.xml`,
+reconstructs the component tree with **correct Android export semantics**,
+classifies every externally reachable entry point by risk, and emits
+ready-to-run `adb` proof-of-concept commands.
 
----
-# 🎯 Overview
+It reads the manifest **itself** - point it at an `.apk`, a split bundle
+(`.xapk` / `.apkm` / `.apks`) or a raw manifest, and it decodes Android's binary
+XML format in pure Python. No decompilation step, no toolchain to install.
 
-In modern Android applications, Deep Links often serve as gateways to sensitive functionalities. If these links are improperly secured-especially when associated with `exported` activities-they become high-value targets for attackers. This tool parses the `AndroidManifest.xml` to map out the entire deep link attack surface and generates ready-to-use Proof-of-Concept (POC) commands.
+## Why it is different from the old version
 
----
+This is a ground-up rewrite (the original was a line-by-line regex scan of a
+pre-decoded manifest). Highlights:
 
-# 🛡️ Key Features
-- **Automated Manifest Analysis:** Rapidly parses decompiled XML files to identify all `intent-filter` blocks.
-- **Security Risk Scoring:** Automatically flags `android:exported="true"` activities that are accessible by external applications.
-- **URI Construction:** Maps `scheme`, `host` and `path` attributes into fully qualified URIs.
-- **ADB Exploit Generator:** Produces instant `adb` shell commands for dynamic testing and verification.
-- **Performance-Driven:** Built with Golang's efficient concurrency and regex engine for lightning-fast scanning.
+| | Old | Now |
+|---|---|---|
+| Input | pre-decoded `AndroidManifest.xml` only | `.apk` / `.xapk` / `.apkm` / `.apks` / binary or text manifest |
+| Parsing | line-by-line regex (breaks on multi-line tags) | real binary-AXML decoder + proper tree |
+| Export logic | "exported=true" string match | explicit **and** implicit-via-intent-filter, per Android rules |
+| Deep links | flags every exported activity | distinguishes **custom scheme / unverified HTTPS / verified App Link** |
+| App Links | not handled | `autoVerify` + assetlinks reasoning |
+| Providers/services/receivers | ignored | exported + permission + `grantUriPermissions` analysis |
+| Output | console only | console + JSON + Markdown, severity-ranked, CI exit codes |
+| Deps | Go toolchain | none (stdlib Python) |
 
----
+## Install
 
-# 🛠️ Technical Details
-Security Checks Performed:
-1. **Exported Activity Check:** Identifies if an activity can be launched by any app on the device.
-2. **Scheme Enumeration:** Collects custom URI schemes (e.g., `myapp://`) which are often less protected than standard `https` links.
-3. **Attack Surface Mapping:** Visualizes how an external URI maps to an internal Java/Kotlin class.
-
----
-
-# 📦 Prerequisites
-- Go 1.20 or higher.
-- Apktool (for decompiling target APKs).
-
----
-
-# 🛠️ Installation
-
-```
-git clone https://github.com/ikpehlivan/Andro-Deep-Link-Inquisitor.git
+```bash
+git clone https://github.com/ikpehlivan/Andro-Deep-Link-Inquisitor
 cd Andro-Deep-Link-Inquisitor
-go mod init Andro-Deep-Link-Inquisitor
+# nothing to install - Python 3.8+ is the only requirement
+python3 inquisitor.py --help
 ```
 
----
+## Usage
 
-# ⌨️ Usage
+```bash
+# Analyse an app (apk / split bundle) directly
+python3 inquisitor.py app.apk
+python3 inquisitor.py app.xapk
 
-```
-Decompile your target APK:
-apktool d target_app.apk
+# A pre-decoded or binary AndroidManifest.xml also works
+python3 inquisitor.py AndroidManifest.xml
 
-Run the Inquisitor:
-go run main.go -manifest ./target_app/AndroidManifest.xml
-```
-Alternative:
-📋 Using External Listeners
-To automate the discovery of vulnerabilities that require external interaction, you can use the `Collaborator-URLs.txt` file. The tool will read this file and generate specific adb commands for every exported activity and common redirection parameter.
-Create the file: Create a file named **Collaborator-URLs.txt** in the root directory.
-Add your listeners: Insert your unique URLs from any of the following professional tools:
-- Burp Suite Collaborator
-- Interactsh
-- Webhook.site
-- DNSLog.cn
-```
-go run main.go -manifest ./target_app/AndroidManifest.xml -file Collaborator-URLs.txt
+# Machine-readable reports
+python3 inquisitor.py app.apk --json report.json --md report.md
+
+# Only show HIGH and above, no color (good for logs/CI)
+python3 inquisitor.py app.apk --min-severity HIGH --no-color
+
+# Generate redirect PoCs against your own OOB host
+python3 inquisitor.py app.apk --collab samples/collaborator-urls.sample.txt
 ```
 
----
+### Try it on the bundled synthetic sample
 
-# 📊 Sample Output
-```
---- Target Activity: com.targetapp.InternalTransferActivity ---
-[!] Security Status: EXPORTED (HIGH RISK)
-   > Identified URI: target_app://transfer/confirm
-     POC Exploit: adb shell am start -W -a android.intent.action.VIEW -d "target_app://transfer/confirm"
+```bash
+python3 inquisitor.py samples/AndroidManifest.sample.xml
 ```
 
----
-# ⚖️ Ethical Use & Disclaimer
+```
+Package : com.example.deeplinkdemo
+Source  : text-manifest
+Components: 10 total, 9 exported & enabled
 
-This tool is created for educational and authorized security testing purposes only. Unauthorized access to or testing of mobile applications without prior consent is illegal. The developer assumes no liability for any misuse or damage caused by this program. Always stay ethical.
+Findings: HIGH:3  MEDIUM:4  LOW:3
+------------------------------------------------------------------------------
+[HIGH] Browsable deep link
+   component : com.example.deeplinkdemo.ui.WebDeepLinkActivity
+   uri       : https://app.example.com/go
+   detail    : Unverified HTTP(S) deep link - autoVerify not set, so ANY installed
+               app can also register this host and intercept the link.
+   poc       : adb shell am start -W -a android.intent.action.VIEW \
+               -d "https://app.example.com/go" com.example.deeplinkdemo
 
-Developed by İlteriş Kaan Pehlivan
-Offensive Security Researcher · Penetration Tester
+[HIGH] Exported ContentProvider
+   component : com.example.deeplinkdemo.data.ExportedProvider
+   detail    : authorities=com.example.deeplinkdemo.files (no read permission
+               required; grantUriPermissions=true). Probe with content:// queries.
+   poc       : adb shell content query --uri content://com.example.deeplinkdemo.files/
+...
+```
+
+> All packages, schemes and hosts in this repository are fictitious
+> (`example.com`, RFC 2606). Nothing here targets a real application.
+
+## How risk is assigned
+
+| Entry point | Severity | Reasoning |
+|---|---|---|
+| Exported ContentProvider, no/weak permission or `grantUriPermissions` | **HIGH** | Direct data exposure, SQLi / path traversal surface |
+| Unverified `http(s)` deep link (`autoVerify` not set) | **HIGH** | Any app can claim the host - link hijacking / token theft |
+| Deep link whose path looks like a redirect sink | **HIGH** | Intent-redirection / open-redirect / in-app SSRF candidate |
+| Exported service, no signature permission | **MEDIUM** | Reachable by any app; review handled intents |
+| Custom-scheme deep link (`myapp://...`) | **MEDIUM** | Routes into WebViews / auth callbacks / internal screens |
+| Verified App Link (`autoVerify=true`) | **LOW** | Safe only while `assetlinks.json` is correct - verify it |
+| Component gated by a signature-level permission | **LOW** | Not reachable by third-party apps |
+
+Export is computed the way Android does it: an explicit `android:exported`
+wins; otherwise a component is treated as **implicitly exported** when it
+declares an `intent-filter`, and the finding says so.
+
+> URIs are matcher approximations built from `scheme` x `host` x `path`.
+> Always confirm the actual sink in decompiled smali/Java before reporting.
+
+## Reports
+
+- **Console** - colored, severity-ranked summary.
+- **`--json`** - full model (components + findings) for tooling/diffing.
+- **`--md`** - a Markdown report you can drop into notes or a write-up.
+- **Exit code** - `2` if any HIGH+, `1` if any MEDIUM, else `0` (CI-friendly).
+
+## Testing
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+The suite (22 tests) runs entirely on the synthetic sample plus a hand-built
+binary-AXML fixture - no real APK required.
+
+## Project layout
+
+```
+inquisitor.py                     # CLI + analysis + reporting
+axml.py                           # dependency-free binary AXML decoder
+samples/AndroidManifest.sample.xml
+samples/collaborator-urls.sample.txt
+tests/test_inquisitor.py
+```
+
+## Disclaimer
+
+For **authorized** security testing and education only. Use it only against
+apps you own or are explicitly permitted to test. The authors take no
+responsibility for misuse.
+
+## License
+
+MIT - see [LICENSE](LICENSE).
