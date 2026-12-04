@@ -1,3 +1,0 @@
-# Synthetic collaborator URLs (fictitious). Replace with your own OOB host.
-https://collab.example.com
-https://oob.example.net
