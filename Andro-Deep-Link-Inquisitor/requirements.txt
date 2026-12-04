@@ -1,0 +1,2 @@
+# Android Deep Link Inquisitor has NO third-party dependencies.
+# Python 3.8+ standard library only.
